@@ -5,7 +5,10 @@ using System.Runtime.InteropServices;
 
 namespace AppDispatcher;
 
-/// <summary>The Win32 surface the picker uses. Only user32, gdi32 and dwmapi, to keep load time down.</summary>
+/// <summary>
+/// The Win32 surface the picker uses. Only user32, gdi32 and dwmapi, to keep load time down,
+/// plus kernel32, which every process has loaded already.
+/// </summary>
 internal static unsafe partial class Native
 {
     public const uint WS_OVERLAPPED = 0, WS_CAPTION = 0xC00000, WS_SYSMENU = 0x80000, WS_CHILD = 0x40000000,
@@ -133,4 +136,23 @@ internal static unsafe partial class Native
     public static partial nint CreateFontW(int height, int width, int esc, int orient, int weight, uint italic, uint underline, uint strike, uint charset, uint outPrec, uint clipPrec, uint quality, uint pitch, string face);
 
     [LibraryImport("dwmapi")] public static partial int DwmSetWindowAttribute(nint h, int attr, int* value, int size);
+
+    public const uint TH32CS_SNAPPROCESS = 2;
+    public static readonly nint INVALID_HANDLE_VALUE = -1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PROCESSENTRY32W
+    {
+        public uint Size, Usage, ProcessId;
+        public nint DefaultHeapId;
+        public uint ModuleId, Threads, ParentProcessId;
+        public int PriorityClassBase;
+        public uint Flags;
+        public fixed char ExeFile[260];
+    }
+
+    [LibraryImport("kernel32")] public static partial nint CreateToolhelp32Snapshot(uint flags, uint processId);
+    [LibraryImport("kernel32")] public static partial int Process32FirstW(nint snapshot, PROCESSENTRY32W* entry);
+    [LibraryImport("kernel32")] public static partial int Process32NextW(nint snapshot, PROCESSENTRY32W* entry);
+    [LibraryImport("kernel32")] public static partial int CloseHandle(nint handle);
 }

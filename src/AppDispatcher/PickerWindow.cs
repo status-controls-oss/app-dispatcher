@@ -4,7 +4,8 @@ using static AppDispatcher.Native;
 
 namespace AppDispatcher;
 
-internal sealed record PickerRow(string Label, string IconExe);
+/// <param name="NeedsRunningApp">Disabled until its program is seen running, as it opens in that program's existing window.</param>
+internal sealed record PickerRow(string Label, string IconExe, bool NeedsRunningApp = false);
 
 internal readonly record struct PickerResult(int Row, bool Always, string Domain);
 
@@ -17,7 +18,7 @@ internal static unsafe class PickerWindow
 {
     const string ClassName = "AppDispatcherPicker";
     const int WidthDip = 460, RowDip = 30, PadDip = 12, HeaderDip = 46, FooterDip = 38, MaxVisibleRows = 14, IconDip = 18;
-    const uint WM_ICONS_READY = WM_APP + 1;
+    const uint WM_ICONS_READY = WM_APP + 1, WM_RUNNING_CHECKED = WM_APP + 2;
     const uint WindowStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
     const int GearDip = 16;
 
@@ -27,6 +28,10 @@ internal static unsafe class PickerWindow
     static string _title = "", _subtitle = "";
     static IReadOnlyList<PickerRow> _rows = Array.Empty<PickerRow>();
     static nint[] _icons = Array.Empty<nint>();
+
+    /// <summary>Rows that can be chosen. Ones needing a running app start disabled, until the check finds it.</summary>
+    static bool[] _enabled = Array.Empty<bool>(), _running = Array.Empty<bool>();
+    static bool _runningChecked;
     static byte[] _gearCoverage = Array.Empty<byte>();
     static nint _hwnd, _edit, _font, _boldFont, _editBrush;
     static int _selected, _firstVisible, _pressedRow = -1;
@@ -47,6 +52,7 @@ internal static unsafe class PickerWindow
         _selected = Math.Clamp(selected, 0, rows.Count - 1);
         _firstVisible = Math.Max(0, _selected - MaxVisibleRows + 1);
         _icons = new nint[rows.Count];
+        _enabled = rows.Select(r => !r.NeedsRunningApp).ToArray();
         _showAlways = domain != null;
         ApplyTheme();
 
@@ -87,6 +93,7 @@ internal static unsafe class PickerWindow
         UpdateWindow(_hwnd);
         SetForegroundWindow(_hwnd);
         SetFocus(_hwnd);
+        CheckRunningAppsInBackground();
         LoadIconsInBackground();
 
         MSG msg;
@@ -183,6 +190,60 @@ internal static unsafe class PickerWindow
             PostMessageW(_hwnd, WM_ICONS_READY, 0, 0);
         }) { IsBackground = true };
         thread.Start();
+    }
+
+    /// <summary>
+    /// Finds which programs are running, after first paint, on its own thread so slow icons can't delay it.
+    /// By file name only: reading a process's full path needs access that an elevated app would refuse.
+    /// </summary>
+    static void CheckRunningAppsInBackground()
+    {
+        if (!_rows.Any(r => r.NeedsRunningApp)) return;
+        var thread = new Thread(() =>
+        {
+            var names = RunningProgramNames();
+            _running = _rows.Select(r => names.Contains(Path.GetFileName(r.IconExe))).ToArray();
+            PostMessageW(_hwnd, WM_RUNNING_CHECKED, 0, 0);
+        }) { IsBackground = true };
+        thread.Start();
+    }
+
+    static HashSet<string> RunningProgramNames()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot == INVALID_HANDLE_VALUE) return names;
+        var entry = new PROCESSENTRY32W { Size = (uint)sizeof(PROCESSENTRY32W) };
+        for (var more = Process32FirstW(snapshot, &entry); more != 0; more = Process32NextW(snapshot, &entry))
+            names.Add(new string(entry.ExeFile));
+        CloseHandle(snapshot);
+        return names;
+    }
+
+    /// <summary>Runs on the window's thread, so selection and painting never see a half-applied result.</summary>
+    static void ApplyRunningApps()
+    {
+        for (var i = 0; i < _rows.Count; i++)
+            if (_rows[i].NeedsRunningApp) _enabled[i] = _running[i];
+        _runningChecked = true;
+        // Usually the last choice, made while the app was open. Its new-window sibling is the closest alternative.
+        if (!_enabled[_selected])
+        {
+            var sibling = Enumerable.Range(0, _rows.Count).FirstOrDefault(
+                i => _enabled[i] && string.Equals(_rows[i].IconExe, _rows[_selected].IconExe, StringComparison.OrdinalIgnoreCase), -1);
+            var next = sibling >= 0 ? sibling : NextEnabled(_selected, 1);
+            if (next < 0) next = NextEnabled(_selected, -1);
+            if (next >= 0) Select(next);
+        }
+        InvalidateRect(_hwnd, 0, 0);
+    }
+
+    /// <summary>The nearest enabled row after <paramref name="from"/> in the given direction, or -1.</summary>
+    static int NextEnabled(int from, int step)
+    {
+        for (var i = from + step; i >= 0 && i < _rows.Count; i += step)
+            if (_enabled[i]) return i;
+        return -1;
     }
 
     static void SetWindowIcon(int kind, int size)
@@ -287,6 +348,7 @@ internal static unsafe class PickerWindow
 
     static void Choose(int row)
     {
+        if (!_enabled[row]) return;
         var domain = "";
         if (_edit != 0)
         {
@@ -307,20 +369,25 @@ internal static unsafe class PickerWindow
         {
             case VK_ESCAPE: DestroyWindow(_hwnd); return true;
             case VK_RETURN: Choose(_selected); return true;
-            case VK_UP: Select(_selected - 1); return true;
-            case VK_DOWN: Select(_selected + 1); return true;
+            case VK_UP: SelectEnabled(NextEnabled(_selected, -1)); return true;
+            case VK_DOWN: SelectEnabled(NextEnabled(_selected, 1)); return true;
             case VK_TAB when _edit != 0: SetFocus(inEdit ? _hwnd : _edit); return true;
         }
         if (inEdit) return false;
         switch (key)
         {
-            case VK_HOME: Select(0); return true;
-            case VK_END: Select(_rows.Count - 1); return true;
+            case VK_HOME: SelectEnabled(NextEnabled(-1, 1)); return true;
+            case VK_END: SelectEnabled(NextEnabled(_rows.Count, -1)); return true;
             case VK_SPACE when _showAlways: ToggleAlways(); return true;
             case >= VK_1 and <= VK_9: return ChooseByNumber(key - VK_1);
             case >= VK_NUMPAD1 and <= VK_NUMPAD9: return ChooseByNumber(key - VK_NUMPAD1);
         }
         return false;
+    }
+
+    static void SelectEnabled(int row)
+    {
+        if (row >= 0) Select(row);
     }
 
     static bool ChooseByNumber(int offset)
@@ -351,7 +418,7 @@ internal static unsafe class PickerWindow
                 var (x, y) = (LowWord(l), HighWord(l));
                 SetGearHot(GearRect.Contains(x, y));
                 var row = RowAt(x, y);
-                if (row >= 0) Select(row);
+                if (row >= 0 && _enabled[row]) Select(row);
                 return 0;
             }
             case WM_MOUSELEAVE:
@@ -391,6 +458,9 @@ internal static unsafe class PickerWindow
                 return 0;
             case WM_ICONS_READY:
                 InvalidateRect(hwnd, 0, 0);
+                return 0;
+            case WM_RUNNING_CHECKED:
+                ApplyRunningApps();
                 return 0;
             case WM_CTLCOLOREDIT:
                 SetTextColor(w, _text);
@@ -452,6 +522,7 @@ internal static unsafe class PickerWindow
         PaintGear(dc, gear, _gearHot ? _gearHover : _background, _gearHot ? _text : _dimText);
 
         var accent = CreateSolidBrush(_accent);
+        var pending = CreateSolidBrush(_gearHover);
         var rowHeight = Scale(RowDip);
         var iconSize = Scale(IconDip);
         for (var slot = 0; slot < VisibleRows; slot++)
@@ -459,17 +530,25 @@ internal static unsafe class PickerWindow
             var i = _firstVisible + slot;
             var top = RowsTop + slot * rowHeight;
             var row = new RECT(Scale(6), top, client.Right - Scale(6), top + rowHeight);
-            var isSelected = i == _selected;
+            var enabled = _enabled[i];
+            // A disabled row is only selected before the running check moves the selection off it.
+            var isSelected = i == _selected && enabled;
             if (isSelected) FillRect(dc, &row, accent);
+            else if (i == _selected) FillRect(dc, &row, pending);
             if (_icons[i] != 0)
                 DrawIconEx(dc, pad, top + (rowHeight - iconSize) / 2, _icons[i], iconSize, iconSize, 0, 0, DI_NORMAL);
 
             var labelLeft = pad + iconSize + Scale(10);
-            DrawLine(dc, _rows[i].Label, new RECT(labelLeft, top, client.Right - Scale(36), top + rowHeight), isSelected ? _accentText : _text, DT_END_ELLIPSIS);
-            if (slot < 9)
-                DrawLine(dc, (slot + 1).ToString(), new RECT(client.Right - Scale(36), top, client.Right - pad, top + rowHeight), isSelected ? _accentText : _dimText, DT_RIGHT);
+            var notRunning = !enabled && _runningChecked;
+            var rightColumn = Scale(notRunning ? 90 : 36);
+            DrawLine(dc, _rows[i].Label, new RECT(labelLeft, top, client.Right - rightColumn, top + rowHeight),
+                isSelected ? _accentText : enabled ? _text : _dimText, DT_END_ELLIPSIS);
+            var note = notRunning ? "not running" : slot < 9 ? (slot + 1).ToString() : null;
+            if (note != null)
+                DrawLine(dc, note, new RECT(client.Right - rightColumn, top, client.Right - pad, top + rowHeight), isSelected ? _accentText : _dimText, DT_RIGHT);
         }
         DeleteObject(accent);
+        DeleteObject(pending);
 
         if (_showAlways) PaintFooter(dc, client);
 

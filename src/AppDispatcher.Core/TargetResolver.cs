@@ -2,7 +2,8 @@ using System.Text;
 
 namespace AppDispatcher.Core;
 
-public sealed record ResolvedTarget(string Label, string Exe, IReadOnlyList<string> Args);
+/// <param name="NeedsRunningApp">Opens in a window the app already has. See <see cref="EditorCatalog.NeedsRunningApp"/>.</param>
+public sealed record ResolvedTarget(string Label, string Exe, IReadOnlyList<string> Args, bool NeedsRunningApp = false);
 
 /// <summary>Turns configured targets into concrete command lines for one file.</summary>
 public static class TargetResolver
@@ -36,7 +37,7 @@ public static class TargetResolver
 
             var args = t.Args.Select(a => Expand(a, file, dir, solution ?? "")).ToList();
             var label = t.Label.Replace(SolutionName, solution == null ? "" : Path.GetFileName(solution));
-            result.Add(new ResolvedTarget(label, exe, args));
+            result.Add(new ResolvedTarget(label, exe, args, EditorCatalog.NeedsRunningApp(t)));
         }
         return result;
     }

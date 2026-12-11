@@ -23,34 +23,45 @@ public static class EditorCatalog
     /// <summary>Finds a catalog app's exe again, e.g. after an update moved it to a versioned folder.</summary>
     public static string? FindExe(string appId) => Editors.FirstOrDefault(e => e.Id == appId).Find?.Invoke();
 
-    static readonly (string Id, Func<string?> Find, (string Label, string[] Args)[] Presets)[] Editors =
+    /// <summary>
+    /// Whether a target opens the file in a window the app already has. Without one it would just open
+    /// a new window, so the picker offers it only once the app is seen running.
+    /// </summary>
+    public static bool NeedsRunningApp(FileTarget target) =>
+        target.AppId != null && Editors.Any(e => e.Id == target.AppId &&
+            e.Presets.Any(p => p.Existing && p.Args.SequenceEqual(target.Args)));
+
+    const bool Existing = true, New = false;
+
+    static readonly (string Id, Func<string?> Find, (string Label, string[] Args, bool Existing)[] Presets)[] Editors =
     {
         ("zed", () => FirstExisting(Local(@"Programs\Zed\bin\zed.exe")), new[]
         {
-            ("Zed — existing window", new[] { "-e", F }),
-            ("Zed — new window", new[] { "-n", F }),
+            ("Zed — existing window", new[] { "-e", F }, Existing),
+            ("Zed — new window", new[] { "-n", F }, New),
         }),
         // Rider ignores --temp-project and fails on --edit, so a separate window means opening a solution or folder.
         ("rider", FindRider, new[]
         {
-            ("Rider — current window", new[] { F }),
-            ("Rider — {solutionName}", new[] { "{solution}", F }),
-            ("Rider — file's folder in new window", new[] { "{dir}", F }),
+            ("Rider — current window", new[] { F }, Existing),
+            ("Rider — {solutionName}", new[] { "{solution}", F }, New),
+            ("Rider — file's folder in new window", new[] { "{dir}", F }, New),
         }),
         ("vscode", () => FirstExisting(Local(@"Programs\Microsoft VS Code\Code.exe"), Pf(@"Microsoft VS Code\Code.exe")), new[]
         {
-            ("VS Code — existing window", new[] { "-r", F }),
-            ("VS Code — new window", new[] { "-n", F }),
+            ("VS Code — existing window", new[] { "-r", F }, Existing),
+            ("VS Code — new window", new[] { "-n", F }, New),
         }),
+        // Notepad++ reuses its window by default, and simply opens one when it isn't running.
         ("notepad++", () => AppPath("notepad++.exe") ?? FirstExisting(Pf(@"Notepad++\notepad++.exe")), new[]
         {
-            ("Notepad++", new[] { F }),
-            ("Notepad++ — new instance", new[] { "-multiInst", "-nosession", F }),
+            ("Notepad++", new[] { F }, New),
+            ("Notepad++ — new instance", new[] { "-multiInst", "-nosession", F }, New),
         }),
         ("devenv", () => AppPath("devenv.exe"), new[]
         {
-            ("Visual Studio — existing instance", new[] { "/Edit", F }),
-            ("Visual Studio — new instance", new[] { F }),
+            ("Visual Studio — existing instance", new[] { "/Edit", F }, Existing),
+            ("Visual Studio — new instance", new[] { F }, New),
         }),
     };
 

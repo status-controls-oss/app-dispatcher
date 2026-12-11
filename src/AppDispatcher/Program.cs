@@ -39,7 +39,7 @@ internal static class Program
         var chosen = targets[0];
         if (targets.Count > 1)
         {
-            var rows = targets.Select(t => new PickerRow(t.Label, t.Exe)).ToList();
+            var rows = targets.Select(t => new PickerRow(t.Label, t.Exe, t.NeedsRunningApp)).ToList();
             var last = targets.FindIndex(t => t.Label == rule!.LastTargetLabel);
             var result = PickerWindow.Show(Path.GetFileName(file), file, rows, Math.Max(last, 0), domain: null);
             if (result == null) return PickerWindow.SettingsRequested ? OpenSettings() : 0;
