@@ -35,6 +35,25 @@ public class ExtensionRule
     public string Extension { get; set; } = "";
     public List<FileTarget> Targets { get; set; } = new();
     public string? LastTargetLabel { get; set; }
+
+    /// <summary>
+    /// Appends copies of another type's apps, in its order, skipping any this type already has by label
+    /// or by program and arguments. Returns the ones added.
+    /// </summary>
+    public List<FileTarget> CopyTargetsFrom(ExtensionRule other)
+    {
+        var added = new List<FileTarget>();
+        foreach (var t in other.Targets)
+        {
+            if (Targets.Any(x => string.Equals(x.Label, t.Label, StringComparison.OrdinalIgnoreCase) ||
+                                 (string.Equals(x.Exe, t.Exe, StringComparison.OrdinalIgnoreCase) && x.Args.SequenceEqual(t.Args))))
+                continue;
+            var copy = new FileTarget { Label = t.Label, Exe = t.Exe, Args = t.Args.ToList(), AppId = t.AppId };
+            Targets.Add(copy);
+            added.Add(copy);
+        }
+        return added;
+    }
 }
 
 /// <summary>A browser added by hand in Settings, for anything discovery doesn't know about.</summary>

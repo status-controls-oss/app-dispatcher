@@ -397,6 +397,33 @@ public class ScriptTargetTests
 
 public class FileHandlersTests
 {
+    [Fact]
+    public void Drops_placeholders_that_are_only_filled_in_for_other_verbs()
+    {
+        // SumatraPDF registers this, and %2 to %4 would otherwise reach it as literal text.
+        var parsed = FileHandlers.ParseCommand(@"""C:\Apps\SumatraPDF.exe"" ""%1"" %2 %3 %4 %*");
+
+        Assert.Equal(new[] { "{file}" }, parsed!.Value.Args);
+    }
+
+    [Fact]
+    public void Never_offers_App_Dispatcher_even_another_copy_chosen_by_its_exe()
+    {
+        using var tree = new TempTree();
+        var installed = tree.File(@"Programs\AppDispatcher\AppDispatcher.exe");
+        var thisCopy = tree.File(@"artifacts\AppDispatcher.exe");
+        var editor = tree.File(@"Zed\zed.exe");
+        var handlers = new[]
+        {
+            new RawHandler(null, $"\"{installed}\" \"%1\""), // ini_auto_file, made by Windows
+            new RawHandler(null, $"\"{editor}\" \"%1\""),
+        };
+
+        var rows = FileHandlers.Build(handlers, thisCopy, _ => null);
+
+        Assert.Equal(new[] { editor }, rows.Select(r => r.Exe));
+    }
+
     static string? NoDescription(string exe) => null;
 
     [Fact]
@@ -906,6 +933,20 @@ public class PreviousDefaultsTests
     }
 
     [Fact]
+    public void Treats_a_ProgId_Windows_made_for_its_exe_as_App_Dispatcher()
+    {
+        // What Windows records when the user browses to AppDispatcher.exe rather than choosing its entry.
+        var auto = Default(".ini", "ini_auto_file", "AppDispatcher", @"C:\Users\a\AppData\Local\Programs\AppDispatcher\AppDispatcher.exe");
+        var snapshot = new List<PreviousDefault>();
+
+        Assert.True(PreviousDefaults.IsOurs(auto));
+        Assert.False(PreviousDefaults.Record(snapshot, auto));
+        Assert.False(PreviousDefaults.IsOurs(Default(".ini", "VSCode.ini", "Visual Studio Code", @"C:\VS Code\Code.exe")));
+        Assert.False(PreviousDefaults.IsOurs(Default(".ini", "inifile")));
+        Assert.Empty(snapshot);
+    }
+
+    [Fact]
     public void A_later_choice_of_another_app_replaces_the_earlier_one()
     {
         var snapshot = new List<PreviousDefault> { Default(".txt", "txtfile", "Notepad") };
@@ -1010,4 +1051,80 @@ public class BrowserOrderTests
     [Fact]
     public void Profile_ids_match_whatever_their_case_like_rules_do() =>
         Assert.True(B("Chrome", "Profile 1").Matches("Chrome", "profile 1"));
+}
+
+public class NeedsRunningAppTests
+{
+    static FileTarget Target(string? appId, params string[] args) => new() { Label = "x", Exe = @"C:\x.exe", Args = args.ToList(), AppId = appId };
+
+    [Theory]
+    [InlineData("vscode", "-r", true)]
+    [InlineData("vscode", "-n", false)]
+    [InlineData("zed", "-e", true)]
+    [InlineData("devenv", "/Edit", true)]
+    [InlineData("notepad++", null, false)]
+    public void Only_catalog_rows_that_open_in_an_existing_window_need_the_app_running(string appId, string? flag, bool expected)
+    {
+        var args = flag == null ? new[] { "{file}" } : new[] { flag, "{file}" };
+        Assert.Equal(expected, EditorCatalog.NeedsRunningApp(Target(appId, args)));
+    }
+
+    [Fact]
+    public void Rider_current_window_needs_Rider_but_its_solution_row_does_not()
+    {
+        Assert.True(EditorCatalog.NeedsRunningApp(Target("rider", "{file}")));
+        Assert.False(EditorCatalog.NeedsRunningApp(Target("rider", "{solution}", "{file}")));
+    }
+
+    [Fact]
+    public void A_custom_app_with_the_same_arguments_is_left_alone()
+    {
+        // Nothing is known about how a custom app treats its arguments.
+        Assert.False(EditorCatalog.NeedsRunningApp(Target(null, "-r", "{file}")));
+    }
+
+    [Fact]
+    public void The_resolver_passes_it_on()
+    {
+        using var tree = new TempTree();
+        var code = tree.File(@"Code\Code.exe");
+        var file = tree.File("a.txt");
+        var targets = new[]
+        {
+            new FileTarget { Label = "existing", Exe = code, Args = { "-r", "{file}" }, AppId = "vscode" },
+            new FileTarget { Label = "new", Exe = code, Args = { "-n", "{file}" }, AppId = "vscode" },
+        };
+
+        var resolved = TargetResolver.Resolve(targets, file);
+
+        Assert.Equal(new[] { true, false }, resolved.Select(r => r.NeedsRunningApp));
+    }
+}
+
+public class CopyTargetsTests
+{
+    static FileTarget Target(string label, string exe, params string[] args) => new() { Label = label, Exe = exe, Args = args.ToList() };
+
+    [Fact]
+    public void Appends_the_other_types_apps_in_order_skipping_ones_already_there()
+    {
+        var yml = new ExtensionRule
+        {
+            Extension = ".yml",
+            Targets = { Target("VS Code", @"C:\Code.exe", "-r", "{file}"), Target("Zed", @"C:\zed.exe", "{file}"), Target("Notepad++", @"C:\npp.exe", "{file}") },
+        };
+        var yaml = new ExtensionRule
+        {
+            Extension = ".yaml",
+            Targets = { Target("Zed", @"C:\other\zed.exe", "{file}"), Target("Code (reuse)", @"C:\code.EXE", "-r", "{file}") },
+        };
+
+        var added = yaml.CopyTargetsFrom(yml);
+
+        Assert.Equal(new[] { "Notepad++" }, added.Select(t => t.Label));
+        Assert.Equal(new[] { "Zed", "Code (reuse)", "Notepad++" }, yaml.Targets.Select(t => t.Label));
+        // A copy, so editing one type later doesn't change the other.
+        Assert.NotSame(yml.Targets[2], yaml.Targets[2]);
+        Assert.NotSame(yml.Targets[2].Args, yaml.Targets[2].Args);
+    }
 }

@@ -25,7 +25,9 @@ public static class FileHandlers
         {
             if (ParseCommand(handler.Command) is not { } command) continue;
             var (exe, args) = command;
-            if (!File.Exists(exe) || !Launcher.CanLaunch(exe) || string.Equals(exe, selfExe, StringComparison.OrdinalIgnoreCase)) continue;
+            // By name too, as choosing the picker's .exe in Windows makes a ProgId for it, such as ini_auto_file.
+            if (!File.Exists(exe) || !Launcher.CanLaunch(exe) || string.Equals(exe, selfExe, StringComparison.OrdinalIgnoreCase) ||
+                Registration.IsPickerExe(exe)) continue;
             if (rows.Any(r => string.Equals(r.Exe, exe, StringComparison.OrdinalIgnoreCase) && r.Args.SequenceEqual(args))) continue;
 
             var name = new[] { handler.FriendlyName, describe(exe) }.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
@@ -53,8 +55,12 @@ public static class FileHandlers
         if (BrowserCatalog.ExeFromCommand(command) is not { } exe) return null;
         var rest = command[(command.IndexOf(exe, StringComparison.OrdinalIgnoreCase) + exe.Length)..].TrimStart('"');
         foreach (var token in new[] { "%1", "%L", "%l", "%V", "%v" }) rest = rest.Replace(token, File_);
-        return (exe, TargetResolver.ParseArgs(rest).Where(a => a != "%*").ToList());
+        // %2 and later are only filled in for other verbs, such as printing, and would otherwise reach the app as text.
+        return (exe, TargetResolver.ParseArgs(rest).Where(a => !IsUnusedPlaceholder(a)).ToList());
     }
+
+    static bool IsUnusedPlaceholder(string arg) =>
+        arg == "%*" || (arg.Length == 2 && arg[0] == '%' && arg[1] is >= '0' and <= '9');
 
     static string? Describe(string exe)
     {

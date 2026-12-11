@@ -16,11 +16,11 @@ public static partial class Registration
     const string FileProgIdPrefix = "AppDispatcher.File";
     const string Classes = @"Software\Classes\";
 
-    /// <summary>Opens Windows' Default Apps page directly on this app's entry.</summary>
-    public const string DefaultAppsUri = "ms-settings:defaultapps?registeredAppUser=" + AppName;
-
-    /// <summary>Opens Windows' Default Apps page itself, for after this app is unregistered.</summary>
-    public const string AllDefaultAppsUri = "ms-settings:defaultapps";
+    /// <summary>
+    /// Opens Windows' Default Apps page itself, whose search box sets a default for any file type or link type.
+    /// The page for this app's own entry only lists types that already use it, so it's no help for a new one.
+    /// </summary>
+    public const string DefaultAppsUri = "ms-settings:defaultapps";
 
     /// <summary>Writes or updates everything, removing file types that are no longer configured.</summary>
     public static void Sync(string pickerExe, IReadOnlyCollection<ExtensionRule> extensions)
@@ -72,6 +72,10 @@ public static partial class Registration
         NotifyShell();
     }
 
+    /// <summary>Whether a program is the picker, from this copy or any other.</summary>
+    public static bool IsPickerExe(string? path) =>
+        string.Equals(Path.GetFileName(path), "AppDispatcher.exe", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsRegistered(string pickerExe)
     {
         using var k = Registry.CurrentUser.OpenSubKey($@"{Classes}{UrlProgId}\shell\open\command");
@@ -79,13 +83,17 @@ public static partial class Registration
     }
 
     /// <summary>Whether Windows currently sends this extension to us, as chosen by the user.</summary>
-    public static bool IsDefaultFor(string extension) =>
-        string.Equals(CurrentProgId(extension), ProgId(extension), StringComparison.OrdinalIgnoreCase);
+    public static bool IsDefaultFor(string extension) => SentToUs(extension);
 
     /// <summary>Whether Windows currently sends both kinds of web link to us, as chosen by the user.</summary>
     /// <remarks>Asks Windows rather than reading UserChoice: newer builds record the choice under UserChoiceLatest and leave UserChoice stale.</remarks>
-    public static bool IsDefaultForLinks() => new[] { "http", "https" }.All(scheme =>
-        string.Equals(CurrentProgId(scheme, AssocfIsProtocol), UrlProgId, StringComparison.OrdinalIgnoreCase));
+    public static bool IsDefaultForLinks() => PreviousDefaults.LinkSchemes.All(SentToUs);
+
+    /// <summary>
+    /// Also true when the user chose App Dispatcher by browsing to its .exe. Windows then makes its own
+    /// ProgId, such as ini_auto_file, that runs the picker, rather than using the one registered here.
+    /// </summary>
+    static bool SentToUs(string key) => CurrentDefault(key) is { } current && PreviousDefaults.IsOurs(current);
 
     /// <summary>
     /// Records the app Windows uses now for each extension and for http/https, skipping any that
@@ -93,7 +101,8 @@ public static partial class Registration
     /// </summary>
     public static bool SnapshotDefaults(List<PreviousDefault> snapshot, IEnumerable<string> extensions)
     {
-        var changed = false;
+        // Earlier versions recorded App Dispatcher itself when it had been chosen by its .exe.
+        var changed = snapshot.RemoveAll(PreviousDefaults.IsOurs) > 0;
         foreach (var key in ValidKeys(extensions).Concat(PreviousDefaults.LinkSchemes))
             if (CurrentDefault(key) is { } current)
                 changed |= PreviousDefaults.Record(snapshot, current);
@@ -106,7 +115,7 @@ public static partial class Registration
         ValidKeys(extensions.Concat(RegisteredExtensions()))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Concat(PreviousDefaults.LinkSchemes)
-            .Where(key => PreviousDefaults.IsOurs(CurrentProgId(key, FlagsFor(key))))
+            .Where(SentToUs)
             .ToList();
 
     /// <summary>What to choose again in Windows. Call it before <see cref="Unregister"/>, which removes what it checks for.</summary>

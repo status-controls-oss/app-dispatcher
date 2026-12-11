@@ -166,8 +166,7 @@ public partial class SettingsWindow : Window
             $"App Dispatcher is unregistered. Windows was sending these to it:\n\n{list}\n\n" +
             "Windows will ask which app to use the next time you open one, or you can choose them again in Default Apps. Open Windows Default Apps now?",
             "App Dispatcher", MessageBoxButton.YesNo, MessageBoxImage.Information);
-        if (answer == MessageBoxResult.Yes)
-            Process.Start(new ProcessStartInfo(Registration.AllDefaultAppsUri) { UseShellExecute = true });
+        if (answer == MessageBoxResult.Yes) OpenDefaultApps();
     });
 
     /// <summary>Remembers each type's current app before the user switches it to App Dispatcher.</summary>
@@ -204,7 +203,21 @@ public partial class SettingsWindow : Window
         e.Handled = true;
     }
 
-    void DefaultApps_Click(object s, RoutedEventArgs e) =>
+    void DefaultApps_Click(object s, RoutedEventArgs e) => OpenDefaultApps();
+
+    /// <summary>Windows has no link to a file type's own setting, so the type is copied for its search box.</summary>
+    void DefaultAppsForType_Click(object s, RoutedEventArgs e)
+    {
+        if (SelectedRule is { } rule)
+        {
+            // Another app can hold the clipboard open for a moment, and the copy is only a convenience.
+            try { Clipboard.SetText(rule.Extension); }
+            catch (System.Runtime.InteropServices.COMException) { }
+        }
+        OpenDefaultApps();
+    }
+
+    static void OpenDefaultApps() =>
         Process.Start(new ProcessStartInfo(Registration.DefaultAppsUri) { UseShellExecute = true });
 
     void Guarded(Action action)
@@ -247,7 +260,28 @@ public partial class SettingsWindow : Window
         TargetList.ItemsSource = SelectedRule?.Targets;
         TargetList.SelectedItem = select;
         RefreshHandlers();
+        RefreshCopyFrom();
         RefreshGuide();
+    }
+
+    void RefreshCopyFrom()
+    {
+        var others = _config.Extensions
+            .Where(x => x != SelectedRule && x.Targets.Count > 0)
+            .OrderBy(x => x.Extension, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var any = SelectedRule != null && others.Count > 0;
+        CopyFromCombo.ItemsSource = any ? others : new List<ExtensionRule> { new() { Extension = "No other file types have apps" } };
+        CopyFromCombo.SelectedIndex = 0;
+        CopyFromCombo.IsEnabled = any;
+        CopyAppsButton.IsEnabled = any;
+    }
+
+    void CopyApps_Click(object s, RoutedEventArgs e)
+    {
+        if (SelectedRule is not { } rule || CopyFromCombo.SelectedItem is not ExtensionRule from || from == rule) return;
+        var added = rule.CopyTargetsFrom(from);
+        if (added.Count > 0) CommitKeepingSelection(rule, added[0]);
     }
 
     void RefreshHandlers()

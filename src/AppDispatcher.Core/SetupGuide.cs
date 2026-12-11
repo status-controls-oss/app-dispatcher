@@ -15,7 +15,7 @@ public static class SetupGuide
     {
         SetupState.NotRegistered => $"Next: click Register, so that Windows can offer App Dispatcher for {extension} files.",
         SetupState.NoApps => $"Next: add at least one app below. Until then, App Dispatcher has nothing to open {extension} files with.",
-        SetupState.NotDefault => $"Last step: Windows still decides how {extension} files open, and only you can change that. Click the button, then choose App Dispatcher for {extension}. Or double-click a {extension} file, choose App Dispatcher and click Always.",
+        SetupState.NotDefault => $"Last step: Windows still decides how {extension} files open, and only you can change that. Click the button, paste {extension} into the search box under \"Set a default for a file type or link type\", and choose App Dispatcher. Or double-click a {extension} file, choose App Dispatcher and click Always.",
         _ when apps == 1 => $"All set: {extension} files open straight in this app. Add another app to get the picker.",
         _ => $"All set: double-clicking a {extension} file shows the picker.",
     };
@@ -25,7 +25,7 @@ public static class SetupGuide
     {
         SetupState.NotRegistered => "Next: click Register, so that Windows can send links to App Dispatcher.",
         SetupState.NoApps => "Next: add a browser under Browsers in the picker. App Dispatcher has none to open links with.",
-        SetupState.NotDefault => "Last step: Windows still decides how links open, and only you can change that. Click the button, then choose App Dispatcher for HTTP and HTTPS.",
+        SetupState.NotDefault => "Last step: Windows still decides how links open, and only you can change that. Click the button, then search for HTTP and HTTPS in turn and choose App Dispatcher for each.",
         _ when defaultBrowser == null => "All set: links show the picker unless a rule below says otherwise. Add a rule to send a site straight to one browser.",
         _ => $"All set: links open in {defaultBrowser} unless a rule below says otherwise. Add a rule to show the picker for a site.",
     };

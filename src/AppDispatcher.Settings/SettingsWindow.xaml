@@ -32,8 +32,8 @@
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
                                     <Button x:Name="GuideRegisterButton" Content="Register" Padding="8,2" Margin="0,0,8,0" Click="Register_Click"
                                             ToolTip="Makes App Dispatcher available to choose as a default app, and adds it to the Start menu. Needs no admin rights."/>
-                                    <Button x:Name="GuideButton" Content="Open Windows Default Apps…" Padding="8,2" Margin="0,0,8,0" Click="DefaultApps_Click"
-                                            ToolTip="Opens the Windows page where you choose App Dispatcher for this file type."/>
+                                    <Button x:Name="GuideButton" Content="Open Windows Default Apps…" Padding="8,2" Margin="0,0,8,0" Click="DefaultAppsForType_Click"
+                                            ToolTip="Opens the Windows page where you choose App Dispatcher for this file type, and copies the file type so you can paste it into that page's search box."/>
                                     <Button Content="Refresh status" Padding="8,2" Click="Refresh_Click"
                                             ToolTip="Checks Windows again for default apps, and looks again for installed apps and browsers. Default apps are also checked whenever you switch back to this window."/>
                                 </StackPanel>
@@ -68,6 +68,14 @@
                                         ToolTip="Adds this app to the selected file type."/>
                             </Grid>
                         </GroupBox>
+
+                        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                            <TextBlock Text="Copy apps from" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <Button x:Name="CopyAppsButton" DockPanel.Dock="Right" Content="Copy" Width="50" Margin="6,0,0,0" Click="CopyApps_Click"
+                                    ToolTipService.ShowOnDisabled="True" ToolTip="Adds that file type's apps to the selected one, after any it already has. Apps it already has are skipped."/>
+                            <ComboBox x:Name="CopyFromCombo" DisplayMemberPath="Extension" ToolTipService.ShowOnDisabled="True"
+                                      ToolTip="Another file type whose apps you want for this one too, for example .yml for .yaml."/>
+                        </DockPanel>
 
                         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                             <Button DockPanel.Dock="Right" Content="Add" Width="50" Margin="6,0,0,0" Click="AddCatalog_Click"
@@ -181,7 +189,7 @@
                 <StackPanel Margin="8">
                     <TextBlock x:Name="StatusText" FontWeight="SemiBold" Margin="0,0,0,10" TextWrapping="Wrap"/>
                     <TextBlock Margin="0,0,0,10" TextWrapping="Wrap"
-                               Text="1. Click Register.&#10;2. Add file types and their apps on the File types tab.&#10;3. Click Open Windows Default Apps and choose App Dispatcher for each file type, and for HTTP and HTTPS if you want it for links. Adding a type in this app isn't enough, because Windows only lets you make that choice yourself."/>
+                               Text="1. Click Register.&#10;2. Add file types and their apps on the File types tab.&#10;3. Click Open Windows Default Apps. Under &quot;Set a default for a file type or link type&quot;, search for each file type, and for HTTP and HTTPS if you want it for links, and choose App Dispatcher. Adding a type in this app isn't enough, because Windows only lets you make that choice yourself."/>
                     <StackPanel Orientation="Horizontal">
                         <Button Content="Register" Padding="10,3" Click="Register_Click"
                                 ToolTip="Makes App Dispatcher available to choose as a default app, and adds it to the Start menu. Needs no admin rights, and is safe to click again."/>

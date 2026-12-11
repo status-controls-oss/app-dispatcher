@@ -29,9 +29,9 @@ Requires the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotn
 2. In the extracted folder, double-click `Install.cmd`. It installs to `%LOCALAPPDATA%\Programs\AppDispatcher` and opens Settings. The files aren't signed, so Windows may show a warning first. To update, run the new version's `Install.cmd`.
 3. On **File types**, add extensions and choose apps for each.
 4. Click **Register**, which is in the tab's banner and on **Windows setup**.
-5. Click **Open Windows Default Apps** on the banner or **Windows setup**, and choose App Dispatcher for each type (and HTTP/HTTPS for links). Windows doesn't allow apps to set this themselves. Until you do, Windows may ask how to open that type, or keep using its current app.
+5. Click **Open Windows Default Apps** on the banner or **Windows setup**. Under **Set a default for a file type or link type**, search for each type (and HTTP and HTTPS for links) and choose App Dispatcher. The file type banner copies its type, so you can paste it into the search box. Windows doesn't allow apps to set this themselves. Until you do, Windows may ask how to open that type, or keep using its current app.
 
-The banners on **File types** and **Links** show what's still needed. **Refresh status** checks again, and also looks for newly installed apps and browsers. **Windows has** lists the apps Windows already associates with that type, such as each installed version of an app, so most can be added without finding the program yourself. Microsoft Store apps aren't listed, because they can't be launched by a command line this way.
+The banners on **File types** and **Links** show what's still needed. **Refresh status** checks again, and also looks for newly installed apps and browsers. **Windows has** lists the apps Windows already associates with that type, such as each installed version of an app, so most can be added without finding the program yourself. Microsoft Store apps aren't listed, because they can't be launched by a command line this way. **Copy apps from** adds another type's apps to the selected one, for similar types such as .yml and .yaml.
 
 ![Settings, File types tab: .qsys set to offer six versions of Q-SYS Designer](docs/images/settings-file-types.png)
 
@@ -94,6 +94,8 @@ These are built in:
 | VS Code | Existing window (`-r`), new window (`-n`) |
 | Notepad++ | Normal, new instance (`-multiInst -nosession`) |
 | Visual Studio | Existing instance (`/Edit`), new instance |
+
+The existing window, current window and existing instance rows are greyed out and marked "not running" until the picker sees that app running, because without a window to reuse they would just open a new one. The check runs after the picker appears, so it doesn't slow it down.
 
 Custom apps can use `{file}`, `{dir}` and `{solution}` in their arguments, and `{solutionName}` in their label. A row using a solution appears only when a `.sln` or `.slnx` exists above the file, searching up to the git root. Network paths aren't searched, and neither are drive roots or your user folder, Downloads, Desktop, Documents and temp folders themselves, so a stray solution there isn't offered for every file below it. Project folders inside them are searched as normal.
 

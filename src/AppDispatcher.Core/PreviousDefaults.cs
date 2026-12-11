@@ -22,12 +22,19 @@ public static class PreviousDefaults
         progId?.StartsWith("AppDispatcher.", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>
+    /// Whether this default is App Dispatcher, either by its own ProgId or by one Windows made when the
+    /// user chose its .exe directly, such as ini_auto_file.
+    /// </summary>
+    public static bool IsOurs(PreviousDefault current) =>
+        IsOurs(current.ProgId) || Registration.IsPickerExe(current.Exe);
+
+    /// <summary>
     /// Remembers what Windows uses now, unless that's App Dispatcher. The latest other app wins,
     /// as it's the one the user chose most recently. Returns whether anything changed.
     /// </summary>
     public static bool Record(List<PreviousDefault> snapshot, PreviousDefault current)
     {
-        if (current.ProgId.Length == 0 || IsOurs(current.ProgId)) return false;
+        if (current.ProgId.Length == 0 || IsOurs(current)) return false;
         var existing = snapshot.FindIndex(p => string.Equals(p.Key, current.Key, StringComparison.OrdinalIgnoreCase));
         if (existing >= 0)
         {
